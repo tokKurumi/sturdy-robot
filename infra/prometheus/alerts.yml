@@ -1,0 +1,18 @@
+groups:
+  - name: taxi-ml
+    rules:
+      - alert: TaxiDataDrift
+        expr: data_drift_alert == 1
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "NYC Taxi inference data drift detected"
+          description: "Drift monitor exceeded the configured PSI or labeled-accuracy threshold."
+      - alert: TaxiApiUnavailable
+        expr: up{job="taxi-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NYC Taxi inference API is unavailable"

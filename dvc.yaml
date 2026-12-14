@@ -1,0 +1,42 @@
+stages:
+  download:
+    cmd: PYTHONPATH=src python -m taxi_ml.data download
+    params:
+      - data.max_rows
+      - data.url
+    outs:
+      - data/raw/yellow_tripdata_2023-01.parquet
+  prepare:
+    cmd: PYTHONPATH=src python -m taxi_ml.pipeline prepare
+    deps:
+      - data/raw/yellow_tripdata_2023-01.parquet
+      - src/taxi_ml/contracts.py
+      - src/taxi_ml/data.py
+    outs:
+      - data/processed/taxi.parquet
+      - reports/raw-data-quality.html
+      - reports/clean-data-quality.html
+      - reports/data-quality.md
+  eda:
+    cmd: PYTHONPATH=src python -m taxi_ml.eda
+    deps:
+      - data/processed/taxi.parquet
+      - src/taxi_ml/eda.py
+    outs:
+      - reports/eda.md
+      - reports/distributions.png
+      - reports/correlation.png
+  train:
+    cmd: PYTHONPATH=src python -m taxi_ml.pipeline train
+    deps:
+      - data/processed/taxi.parquet
+      - src/taxi_ml/model.py
+    params:
+      - model.test_size
+      - model.random_state
+      - model.max_iter
+    outs:
+      - artifacts/model.joblib
+    metrics:
+      - artifacts/metrics.json:
+          cache: false

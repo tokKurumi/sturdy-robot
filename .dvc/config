@@ -1,0 +1,5 @@
+[core]
+    remote = local
+    no_scm = true
+['remote "local"']
+    url = ../.dvc-cache

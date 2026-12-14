@@ -1,0 +1,95 @@
+schema: '2.0'
+stages:
+  download:
+    cmd: PYTHONPATH=src python -m taxi_ml.data download
+    params:
+      params.yaml:
+        data.max_rows: 250000
+        data.url: 
+          https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2023-01.parquet
+    outs:
+    - path: data/raw/yellow_tripdata_2023-01.parquet
+      hash: md5
+      md5: d2de0ffc4f9112b91c5fe3a407c07435
+      size: 47673370
+  prepare:
+    cmd: PYTHONPATH=src python -m taxi_ml.pipeline prepare
+    deps:
+    - path: data/raw/yellow_tripdata_2023-01.parquet
+      hash: md5
+      md5: d2de0ffc4f9112b91c5fe3a407c07435
+      size: 47673370
+    - path: src/taxi_ml/contracts.py
+      hash: md5
+      md5: cc9893a1515278ab082cdf622abfabac
+      size: 2490
+    - path: src/taxi_ml/data.py
+      hash: md5
+      md5: 3c719c6d9e6940beb49ec58f6f6ca854
+      size: 6137
+    outs:
+    - path: data/processed/taxi.parquet
+      hash: md5
+      md5: c04c04c72c96bec79f7bb1e5c18e5dfa
+      size: 2166510
+    - path: reports/clean-data-quality.html
+      hash: md5
+      md5: c71ab194803ebad9bafca1ac25bf7fe6
+      size: 3061372
+    - path: reports/data-quality.md
+      hash: md5
+      md5: 2de53ec328bf7726a0cfbf67021d7c8d
+      size: 763
+    - path: reports/raw-data-quality.html
+      hash: md5
+      md5: 3cc890f101165da58903dbce64a38ee9
+      size: 3049096
+  eda:
+    cmd: PYTHONPATH=src python -m taxi_ml.eda
+    deps:
+    - path: data/processed/taxi.parquet
+      hash: md5
+      md5: c04c04c72c96bec79f7bb1e5c18e5dfa
+      size: 2166510
+    - path: src/taxi_ml/eda.py
+      hash: md5
+      md5: d01b738e2d01d3bc04b34554ca68291d
+      size: 3330
+    outs:
+    - path: reports/correlation.png
+      hash: md5
+      md5: 70fcdceaa416716f824bbf6840de3a79
+      size: 65542
+    - path: reports/distributions.png
+      hash: md5
+      md5: ca34658f2c47ccb7c7724f5600ad03e0
+      size: 44234
+    - path: reports/eda.md
+      hash: md5
+      md5: 853feed6a8819de02e65580aadb9e5bd
+      size: 2553
+  train:
+    cmd: PYTHONPATH=src python -m taxi_ml.pipeline train
+    deps:
+    - path: data/processed/taxi.parquet
+      hash: md5
+      md5: c04c04c72c96bec79f7bb1e5c18e5dfa
+      size: 2166510
+    - path: src/taxi_ml/model.py
+      hash: md5
+      md5: 645caefd47599140805222bda146c877
+      size: 3425
+    params:
+      params.yaml:
+        model.max_iter: 1000
+        model.random_state: 42
+        model.test_size: 0.2
+    outs:
+    - path: artifacts/metrics.json
+      hash: md5
+      md5: 85ab25ba980431ddb42ccb87f3e6fac8
+      size: 127
+    - path: artifacts/model.joblib
+      hash: md5
+      md5: 587b1acd8a856acb30a5662d7728b1e9
+      size: 1435

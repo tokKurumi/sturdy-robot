@@ -1,0 +1,15 @@
+.git
+.dvc/
+.dvc-cache/
+.venv/
+__pycache__/
+.pytest_cache/
+data/
+artifacts/
+reports/
+logs/
+mlflow/
+data/
+artifacts/
+reports/
+logs/

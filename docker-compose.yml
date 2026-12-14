@@ -1,0 +1,164 @@
+name: nyc-taxi-ml
+
+x-app-build: &app-build
+  context: .
+  dockerfile: infra/Dockerfile
+  target: runtime
+  args:
+    APP_UID: ${APP_UID:-1000}
+    APP_GID: ${APP_GID:-1000}
+
+x-tools-build: &tools-build
+  context: .
+  dockerfile: infra/Dockerfile
+  target: tools
+  args:
+    APP_UID: ${APP_UID:-1000}
+    APP_GID: ${APP_GID:-1000}
+
+x-app-hardening: &app-hardening
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  mlflow:
+    <<: *app-hardening
+    build: *app-build
+    command: >-
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+    volumes:
+      - mlflow-data:/mlflow
+    ports:
+      - "127.0.0.1:5000:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  bootstrap:
+    <<: *app-hardening
+    build: *app-build
+    command: ["python", "-m", "taxi_ml.pipeline", "bootstrap"]
+    environment:
+      DATA_MAX_ROWS: ${DATA_MAX_ROWS:-250000}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_EXPERIMENT_NAME: nyc-taxi-long-trips
+      WORKSPACE: /workspace
+    volumes: &workspace-volumes
+      - ./:/workspace
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *app-hardening
+    build: *app-build
+    command: ["uvicorn", "taxi_ml.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      WORKSPACE: /workspace
+      LOG_FILE: /workspace/logs/inference.jsonl
+    volumes: *workspace-volumes
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  drift-monitor:
+    <<: *app-hardening
+    build: *app-build
+    command: ["python", "-m", "taxi_ml.monitor"]
+    environment:
+      WORKSPACE: /workspace
+      DRIFT_INTERVAL_SECONDS: ${DRIFT_INTERVAL_SECONDS:-30}
+      DRIFT_MIN_SAMPLES: ${DRIFT_MIN_SAMPLES:-20}
+      DRIFT_THRESHOLD: ${DRIFT_THRESHOLD:-0.2}
+    volumes: *workspace-volumes
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  retraining-worker:
+    <<: *app-hardening
+    build: *app-build
+    command: ["python", "-m", "taxi_ml.worker"]
+    environment:
+      WORKSPACE: /workspace
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_EXPERIMENT_NAME: nyc-taxi-long-trips
+    volumes: *workspace-volumes
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      mlflow:
+        condition: service_healthy
+    restart: unless-stopped
+
+  tools:
+    profiles: ["tools"]
+    <<: *app-hardening
+    build: *tools-build
+    entrypoint: ["/bin/sh", "-lc"]
+    command: ["ruff check --no-cache . && pytest -q -p no:cacheprovider"]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_EXPERIMENT_NAME: nyc-taxi-long-trips
+      WORKSPACE: /workspace
+    volumes: *workspace-volumes
+    depends_on:
+      mlflow:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      api:
+        condition: service_healthy
+      drift-monitor:
+        condition: service_started
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  mlflow-data:
+  prometheus-data:
+  grafana-data:

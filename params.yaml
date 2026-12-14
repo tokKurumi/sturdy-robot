@@ -1,0 +1,7 @@
+data:
+  max_rows: 250000
+  url: https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2023-01.parquet
+model:
+  test_size: 0.2
+  random_state: 42
+  max_iter: 1000
