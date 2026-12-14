@@ -53,4 +53,4 @@ docker compose --profile tools run --build --rm tools dvc repro
 docker compose --profile tools run --rm tools dvc push
 ```
 
-CI на каждый push/pull request запускает Ruff и тесты на маленьких fixture-данных без загрузки полного датасета. Стек выключается командой `docker compose down`; `docker compose down -v` также удаляет именованные volumes MLflow, Grafana и Prometheus.
+GitHub Actions на каждый push/pull request показывает отдельные jobs: `quality` (Ruff), `tests` (unit-тесты на fixture-данных) и `drift` (искусственно сдвинутый поток проходит мониторинг, создаёт запрос на переобучение и запускает реальное обучение модели с локальным MLflow). Drift job стартует после успешных quality и tests; полный NYC Taxi датасет не скачивается. Стек выключается командой `docker compose down`; `docker compose down -v` также удаляет именованные volumes MLflow, Grafana и Prometheus.
